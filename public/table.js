@@ -16,10 +16,9 @@ const serverNow = () => Date.now() + clockOffset;
 const timeLeft = t => Math.max(0, t.left != null ? t.left : t.endsAt - serverNow());
 const miniCard = c => `<span class="mc s${c&3}">${RANK_CH[c>>2]}${SUIT_CH[c&3]}</span>`;
 const seatEls = new Map();
-const SOCKET_RETRIES = 5;
+const SOCKET_RETRIES = 20;
 const pageQuery = new URLSearchParams(location.search);
 const inDiscord = location.hostname.endsWith('.discordsays.com') || pageQuery.has('frame_id');
-const forceSocket = pageQuery.has('ws');
 let API = '', discord = null;
 
 const sound = {
@@ -416,6 +415,48 @@ setInterval(() => {
 }, 1000);
 $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
+const HAND_RANKS = [
+  ['Royal Flush', 'A K Q J 10, all the same suit', 'As Ks Qs Js Ts', 5],
+  ['Straight Flush', 'Five cards in a row, all the same suit', '9h 8h 7h 6h 5h', 5],
+  ['Four of a Kind', 'Four cards of the same rank, plus one kicker', 'Qs Qh Qd Qc 4s', 4],
+  ['Full House', 'Three of a kind together with a pair', 'Ks Kh Kd 7c 7s', 5],
+  ['Flush', 'Any five cards of the same suit', 'Ad Jd 8d 6d 3d', 5],
+  ['Straight', 'Five cards in a row, mixed suits', '9s 8h 7d 6c 5s', 5],
+  ['Three of a Kind', 'Three cards of the same rank, plus two kickers', '8s 8h 8d Kc 4s', 3],
+  ['Two Pair', 'Two different pairs, plus one kicker', 'Js Jd 5h 5c As', 4],
+  ['One Pair', 'Two cards of the same rank, plus three kickers', 'Ts Th Ac 8d 4s', 2],
+  ['High Card', 'Nothing matches, the highest card plays', 'Ah Js 8d 6c 3s', 0],
+];
+const exampleCard = text => '23456789TJQKA'.indexOf(text[0]) * 4 + 'shdc'.indexOf(text[1]);
+$('rankList').innerHTML = HAND_RANKS.map(([name, about, example, keyCount], i) => `<div class="rk" data-rank="${i + 1}">
+  <span class="rkNo">#${i + 1}</span><div class="rkText"><b>${name}</b><span class="rkYou">YOUR HAND</span><p>${about}</p></div>
+  <div class="rkCards">${example.split(' ').map((c, k) => cardHTML(exampleCard(c), k < keyCount ? 'rkKey' : 'rkKick')).join('')}</div></div>`).join('');
+
+const ranksOpen = () => $('ranks').classList.contains('open');
+let shownRank = -1;
+function markMyRank(){
+  const mine = st && st.phase === 'playing' && st.made ? st.made.rank : 0;
+  if (mine === shownRank) return;
+  shownRank = mine;
+  $('rankList').querySelectorAll('.rk').forEach(row => {
+    const isMine = +row.dataset.rank === mine;
+    row.classList.toggle('mine', isMine);
+    if (isMine) row.scrollIntoView({block:'nearest', behavior:'smooth'});
+  });
+}
+function toggleRanks(open){
+  $('ranks').classList.toggle('open', open);
+  $('rankBtn').classList.toggle('onp', open);
+  $('rankBtn').setAttribute('aria-expanded', String(open));
+  if (open){ shownRank = -1; markMyRank(); }
+}
+$('rankBtn').onclick = () => toggleRanks(!ranksOpen());
+$('rankClose').onclick = () => toggleRanks(false);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && ranksOpen()) toggleRanks(false); });
+document.addEventListener('pointerdown', e => {
+  if (ranksOpen() && !e.target.closest('#ranks') && !e.target.closest('#rankBtn')) toggleRanks(false);
+});
+
 function paintTools(){
   $('sndBtn').textContent = sound.on ? '🔊' : '🔇';
   $('deckBtn').classList.toggle('onp', document.body.classList.contains('four'));
@@ -433,14 +474,16 @@ $('chat').onsubmit = e => {
 $('emotes').innerHTML = EMOTES.map(e => `<button class="b-q">${e}</button>`).join('');
 $('emotes').querySelectorAll('button').forEach(b => b.onclick = () => { if (token) act('emote', {emote:b.textContent}); });
 
-function onState(text){ st = JSON.parse(text); render(); }
+function onState(text){
+  const next = JSON.parse(text);
+  if (!next.room) return;
+  st = next; render();
+  if (ranksOpen()) markMyRank();
+}
 function connect(){
   if (es) es.close();
   const query = `room=${encodeURIComponent(room)}&token=${encodeURIComponent(token)}`;
-  if (inDiscord || forceSocket) return connectSocket(query, 0);
-  es = new EventSource(API + '/api/events?' + query);
-  es.onmessage = e => onState(e.data);
-  es.onerror = () => { if (es.readyState === 2) landing('Connection lost — rejoin the table.'); else flash('Reconnecting…'); };
+  connectSocket(query, 0);
 }
 function connectSocket(query, failures){
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + API + '/api/ws?' + query);
@@ -460,7 +503,7 @@ async function joinTable(code, name){
   if (discord) Object.assign(body, {instance:discord.instance, discordToken:discord.token});
   const j = await post('/api/join', body);
   room = j.room; token = j.token; store.set(seatKey, token); store.set('ember-token-' + room, token);
-  if (!discord) history.replaceState(null, '', '?room=' + room + (forceSocket ? '&ws' : ''));
+  if (!discord) history.replaceState(null, '', '?room=' + room);
   $('overlay').hidden = true; ctlKey = '';
   connect();
 }

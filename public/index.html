@@ -12,6 +12,7 @@
   <h1>🔥 <span>KONTEN</span> POKERIN</h1>
   <div class="tools">
     <span class="pill" id="blindPill" hidden></span>
+    <button class="b-q" id="rankBtn" title="Hand Rankings" aria-controls="ranks" aria-expanded="false">🃏 Hands</button>
     <button class="b-q" id="deckBtn" title="Four-color deck">4-color</button>
     <button class="b-q" id="sndBtn" title="Sound"></button>
   </div>
@@ -40,6 +41,10 @@
     <div class="tabpane pad host" id="pane-host" hidden></div>
   </aside>
 </main>
+<div class="drawer" id="ranks" role="dialog" aria-label="Hand Rankings">
+  <div class="drawerHead"><b>Hand Rankings</b><span>Urutan kartu · strongest first</span><button class="b-q" id="rankClose" title="Close">✕</button></div>
+  <div class="rankList" id="rankList"></div>
+</div>
 <div class="overlay" id="overlay"><div class="panel" id="panel"></div></div>
 
 <script src="table.js"></script>

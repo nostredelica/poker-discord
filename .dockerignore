@@ -7,3 +7,6 @@ Dockerfile
 *.log
 .env
 .env.*
+.wrangler
+worker.js
+wrangler.jsonc

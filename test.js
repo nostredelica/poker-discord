@@ -1,8 +1,9 @@
 'use strict';
 const assert = require('assert');
-const createEngine = require('./engine.js');
+const createEngine = require('./public/engine.js');
 const {allInEquity} = require('./equity.js');
 const {describeHand} = require('./handcards.js');
+const createRooms = require('./rooms.js');
 
 const E = createEngine({render(){}, sleep: async () => {}, log(){}, humanAction: async p => E.botDecide(p)});
 const card = s => '23456789TJQKA'.indexOf(s[0]) * 4 + 'shdc'.indexOf(s[1]);
@@ -88,9 +89,36 @@ async function sittingOutPlayersAreNotDealtIn(){
   assert.strictEqual(E.S.players[1].chips, 1000);
 }
 
+async function tableSurvivesARestartWithBetsReturned(){
+  const saved = [], pause = ms => new Promise(r => setTimeout(r, ms));
+  const running = createRooms({speedup:400, store:{save: s => saved.push(structuredClone(s)), remove(){}}});
+  const seat = running.join({name:'Ann'})[1];
+  const act = (tables, type, extra) => tables.act(Object.assign({room:seat.room, token:seat.token, type}, extra))[0];
+  for (let i = 0; i < 3; i++) assert.strictEqual(act(running, 'addbot'), 200);
+  const online = running.seatedClient(new URL('http://table/?room=' + seat.room + '&token=' + seat.token));
+  running.attachConnection(online.room, online.pid, online.c, {send(){}, ping(){}, close(){}});
+  assert.strictEqual(act(running, 'start'), 200);
+  for (let i = 0; i < 60; i++){ await pause(5); assert.strictEqual(act(running, 'blinds', {sb:10}), 200); }
+  assert(saved.length > 60, 'every change is saved');
+  for (const snap of saved){
+    const chips = snap.seats.reduce((a, p) => a + p.chips, 0), bought = snap.seats.reduce((a, p) => a + p.buyins, 0);
+    assert.strictEqual(chips, bought * 1000, 'a saved table holds every chip that was bought in');
+  }
+  const last = saved[saved.length - 1];
+  assert.strictEqual(last.phase, 'playing');
+  assert(last.handNo > 2, 'hands were being played while saving');
+  const restarted = createRooms({speedup:400});
+  assert(restarted.restore(last), 'a fresh snapshot is restored');
+  assert.strictEqual(restarted.join({room:seat.room, token:seat.token})[1].token, seat.token, 'the old seat is still held');
+  assert.strictEqual(act(restarted, 'chat', {text:'back'}), 200);
+  assert.strictEqual(createRooms({}).restore(Object.assign({}, last, {savedAt:0})), null, 'an abandoned table is not revived');
+}
+
 (async () => {
   const tests = [handRankingOrder, acesAgainstKingsPreflop, flushDrawOnTheTurnIsExact, flushDrawOnTheFlopIsEnumerated,
-    finishedBoardIsDecided, keyCardsAreOnlyTheCardsThatMakeTheHand, chipsAreConservedAcrossWholeGames, sittingOutPlayersAreNotDealtIn];
+    finishedBoardIsDecided, keyCardsAreOnlyTheCardsThatMakeTheHand, chipsAreConservedAcrossWholeGames, sittingOutPlayersAreNotDealtIn,
+    tableSurvivesARestartWithBetsReturned];
   for (const t of tests){ await t(); console.log('ok  ' + t.name); }
   console.log(tests.length + ' tests passed');
+  process.exit(0);
 })().catch(e => { console.error('FAIL', e.message); process.exit(1); });
