@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KONTEN POKERIN — Hold'em</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>🔥 <span>KONTEN</span> POKERIN</h1>
+  <div class="info" id="info"></div>
+</header>
+<main>
+  <div class="stage">
+    <div class="table">
+      <div class="felt"></div>
+      <div class="center">
+        <div class="stageName" id="stageName"></div>
+        <div class="board" id="board"></div>
+        <div class="pot" id="pot"></div>
+      </div>
+      <div id="seats"></div>
+    </div>
+    <div class="controls" id="controls"></div>
+    <div class="emotes" id="emotes"></div>
+  </div>
+  <aside><h2>Table talk</h2><div id="log"></div></aside>
+</main>
+
+<div class="overlay" id="overlay"><div class="panel" id="panel"></div></div>
+
+<script src="engine.js"></script>
+<script>
+const RANK_CH = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'], SUIT_CH = ['♠','♥','♦','♣'];
+const {S,setupPlayers,evaluate,handName,potTotal,playHand} = createEngine({
+  render:()=>render(), sleep:ms=>sleep(ms), log:(m,c)=>log(m,c), humanAction:(p,o)=>humanAction(p,o)});
+
+// ---------------- UI ----------------
+const $=id=>document.getElementById(id);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let boardShown=0;
+
+function log(msg,cls){
+  const p=document.createElement('p'); if(cls) p.className=cls; p.textContent=msg;
+  const el=$('log'); el.appendChild(p); while(el.children.length>200) el.firstChild.remove(); el.scrollTop=el.scrollHeight;
+}
+function cardHTML(c,extra){
+  const s=c&3;
+  return `<span class="card ${s===1||s===2?'r':''} ${extra||''}">${RANK_CH[c>>2]}<small>${SUIT_CH[s]}</small></span>`;
+}
+function render(){
+  const n=S.players.length, seats=$('seats'); seats.innerHTML='';
+  S.players.forEach((p,i)=>{
+    const th=Math.PI/2+i*2*Math.PI/n, el=document.createElement('div');
+    el.className='seat'+(i===0?' me':'')+(S.turn===i?' turn':'')+(p.win>0?' won':'')+(!p.in&&p.chips===0?' out':'');
+    el.style.left=(50+44*Math.cos(th))+'%'; el.style.top=(50+39*Math.sin(th))+'%';
+    const show=p.isHuman||(S.reveal&&!p.folded);
+    let hole='';
+    if(p.in&&p.cards.length&&(show||!p.folded)) hole=p.cards.map(c=>show?cardHTML(c):'<span class="card back"></span>').join('');
+    let tag='';
+    if(p.win>0) tag=`<span class="win">+${p.win}</span>`+(p.handName?` <span class="hn">${p.handName}</span>`:'');
+    else if(!p.in&&p.chips===0) tag='Out';
+    else tag=esc(p.last)+(p.bet>0?` <span class="bet">◉ ${p.bet}</span>`:'')+(S.stage==='showdown'&&p.handName?` <span class="hn">${p.handName}</span>`:'');
+    el.innerHTML=`<div class="hole ${p.folded?'dim':''}">${hole}</div>
+      <div class="plate"><span class="av">${p.av}</span><div class="who"><b>${esc(p.name)}</b><i>${p.chips}</i></div>
+      ${S.dealer===i&&S.stage?'<span class="dbtn">D</span>':''}${p.emote&&Date.now()<p.emoteUntil?`<span class="bubble pop">${p.emote}</span>`:''}</div><div class="tag">${tag}</div>`;
+    seats.appendChild(el);
+  });
+  if(S.board.length<boardShown) boardShown=0;
+  $('board').innerHTML=S.board.map((c,i)=>cardHTML(c,i>=boardShown?'deal':'')).join('');
+  boardShown=S.board.length;
+  const pot=potTotal();
+  $('pot').textContent=pot?'Pot '+pot:'';
+  $('stageName').textContent=S.stage||'';
+  $('info').textContent=S.handNo?`Hand #${S.handNo} · Blinds ${S.sb}/${S.bb}`:'';
+}
+
+const TURN_SECS=20;
+function humanAction(p,o){
+  return new Promise(resolve=>{
+    const c=$('controls'), full=o.pot+o.toCall;
+    const hint=S.board.length>=3?`Your hand: <b>${handName(evaluate(p.cards.concat(S.board)))}</b>`:'Your turn';
+    const snap=v=>v>=o.maxTo?o.maxTo:Math.min(o.maxTo,Math.max(o.minTo,Math.round(v/S.sb)*S.sb));
+    const raises=[];
+    if(o.canRaise) for(const [label,v] of [['Min',o.minTo],['½ Pot',S.currentBet+full/2],['Pot',S.currentBet+full],['All-in',o.maxTo]]){
+      const amt=snap(v);
+      if(!raises.some(r=>r.amt===amt)) raises.push({label:amt===o.maxTo?'All-in':label,amt});
+    }
+    c.innerHTML=`<div class="timer"><i style="animation-duration:${TURN_SECS}s"></i></div>
+      <div class="row"><span class="hint">${hint}${o.toCall?` · ${o.toCall} to call`:''}</span></div>
+      <div class="row">
+        <button class="b-fold" id="bF">Fold</button>
+        <button class="b-call" id="bC">${o.toCall?(o.toCall>=p.chips?'All-in ':'Call ')+o.toCall:'Check'}</button>
+        ${raises.length?`<span class="hint">${S.currentBet?'Raise to':'Bet'}</span>`:''}
+        ${raises.map((r,i)=>`<button class="b-raise" data-r="${i}">${r.label}<small>${r.amt}</small></button>`).join('')}
+      </div>`;
+    const done=a=>{clearTimeout(timer); document.removeEventListener('keydown',key); c.innerHTML='<span class="hint">…</span>'; resolve(a);};
+    const timer=setTimeout(()=>done({type:o.toCall?'fold':'check'}),TURN_SECS*1000);
+    const key=e=>{
+      if(e.target.tagName==='INPUT'||!$('overlay').hidden) return;
+      const k=e.key.toLowerCase();
+      if(k==='f') done({type:'fold'}); else if(k==='c') done({type:'call'});
+    };
+    document.addEventListener('keydown',key);
+    $('bF').onclick=()=>done({type:'fold'});
+    $('bC').onclick=()=>done({type:'call'});
+    c.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>done({type:'raise',amount:raises[+b.dataset.r].amt}));
+  });
+}
+const EMOTES=['👍','😂','😎','😭','🔥','🤔'];
+function emote(p,e){p.emote=e; p.emoteUntil=Date.now()+2200; render(); setTimeout(render,2300);}
+function botReactions(){
+  const pick=a=>a[Math.floor(Math.random()*a.length)];
+  for(const p of S.players.slice(1)){
+    if(!p.in) continue;
+    let e='';
+    if(p.win>0){ if(Math.random()<.6) e=pick(['😎','🎉','💰']); }
+    else if(p.chips===0) e='😭';
+    else if(S.reveal&&!p.folded&&Math.random()<.4) e=pick(['😤','🫠','👏']);
+    if(e){p.emote=e; p.emoteUntil=Date.now()+2600;}
+  }
+  render(); setTimeout(render,2700);
+}
+function dialog(html,buttons){
+  return new Promise(resolve=>{
+    $('panel').innerHTML=html+'<div class="row">'+buttons.map((b,i)=>`<button class="${i?'':'b-raise'}" data-i="${i}">${b}</button>`).join('')+'</div>';
+    $('overlay').hidden=false;
+    $('panel').querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{
+      const vals={}; $('panel').querySelectorAll('[name]').forEach(f=>vals[f.name]=f.value);
+      $('overlay').hidden=true; resolve({i:+b.dataset.i,vals});
+    });
+  });
+}
+
+async function main(){
+  while(true){
+    const {vals}=await dialog(`<h2>🔥 <span>KONTEN</span> POKERIN</h2>
+      <p>A cozy no-limit hold'em night against the house regulars.</p>
+      <label>Your name <input name="name" maxlength="14" value="You"></label>
+      <label>Opponents <select name="bots"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select></label>
+      <label>Starting chips <select name="chips"><option>500</option><option selected>1000</option><option>2500</option></select></label>`,['Deal me in']);
+    setupPlayers(+vals.bots,+vals.chips,vals.name.trim()||'You');
+    $('log').innerHTML=''; boardShown=0; render();
+    while(true){
+      await playHand();
+      botReactions();
+      const me=S.players[0], botsLeft=S.players.slice(1).filter(p=>p.chips>0).length;
+      if(!botsLeft){
+        await dialog(`<h2>Table cleared 🏆</h2><p>You took every chip in ${S.handNo} hands.</p>`,['New game']); break;
+      }
+      if(me.chips===0){
+        const r=await dialog(`<h2>Out of chips</h2><p>The regulars got you this time.</p>`,['Rebuy '+S.startChips,'New game']);
+        if(r.i===1) break;
+        me.chips=S.startChips; log(me.name+' rebuys for '+S.startChips,'h');
+      }
+      $('controls').innerHTML='<span class="hint">Next hand coming up… · Keys: F fold · C check/call</span>';
+      await sleep(3500);
+    }
+  }
+}
+$('emotes').innerHTML=EMOTES.map(e=>`<button class="b-q">${e}</button>`).join('');
+$('emotes').querySelectorAll('button').forEach(b=>b.onclick=()=>{if(S.players[0]) emote(S.players[0],b.textContent);});
+main();
+</script>
+</body>
+</html>

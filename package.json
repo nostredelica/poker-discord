@@ -1,0 +1,14 @@
+{
+  "name": "konten-pokerin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KONTEN POKERIN — play-money Texas Hold'em for friends, with bots",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
