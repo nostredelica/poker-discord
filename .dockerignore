@@ -1,0 +1,9 @@
+.git
+.gitignore
+node_modules
+test.js
+fly.toml
+Dockerfile
+*.log
+.env
+.env.*
